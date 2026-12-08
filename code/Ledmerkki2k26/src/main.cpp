@@ -122,7 +122,7 @@ void loop() {
     clearVars();
     FastLED.delay(100);
     
-    //handle long button press -> change color mode
+    //handle long button press -> change color mode and play animation of blue leds advancing strip
     t = 0;
     buttonHeld = 0;
     while(digitalRead(BUTTON1) == LOW){
@@ -132,7 +132,7 @@ void loop() {
       t++;
       buttonHeld++;
       if(buttonHeld == 45){
-        colorMode = (colorMode < 3) ? colorMode + 1 : 0;
+        colorMode = (colorMode >= 2) ? 0 : colorMode + 1; //maybe use state machine in the future?
         break;
       }
     }
