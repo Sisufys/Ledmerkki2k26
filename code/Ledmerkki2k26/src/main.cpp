@@ -19,7 +19,7 @@ typedef enum {
   FIXED,
   SLOW_CHANGE,
   FAST_CHANGE  //pride mode
-} color_state_t;
+} color_mode_t;
 
 typedef enum {
   WAVES2D,
@@ -106,7 +106,7 @@ uint32_t lastMillis = 0;
 uint32_t tick = 0;
 uint32_t t = 0;
 uint8_t buttonHeld = 0;
-color_state_t colorMode = FIXED;
+color_mode_t colorMode = FIXED;
 uint8_t brightness = 25;
 
 //trail helpers
