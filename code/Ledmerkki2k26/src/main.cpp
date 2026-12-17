@@ -2,18 +2,39 @@
 #include <FastLED.h>
 #include "header.h"
 
+//comment out if button 2 (brightness button) not connected or want to test without always unplugging programming header
+//no need to touch other code as the preprocessor will parse all button2 code out
+#define BUTTON_BRG
+
 #define LED_PIN 8
 #define NUM_LEDS 45
 #define BRIGHTNESS 25
 #define BUTTON1 2
-#define BUTTON2 13
+
+#ifdef BUTTON_BRG
+  #define BUTTON2 13
+#endif
+
+typedef enum {
+  FIXED,
+  SLOW_CHANGE,
+  FAST_CHANGE  //pride mode
+} color_state_t;
+
+typedef enum {
+  WAVES2D,
+  RIPPLE,
+  PENDULUMWAVE,
+  TRAIL,
+} animation_t;
 
 typedef enum {
   LOW_BRG,
   MEDIUM_BRG,
   HIGH_BRG,
-  ULTRA_BRG
-} brg_state;
+  ULTRA_BRG,
+  ZANI_BRG    //"Saako lisää kirkkautta?" -Zäni
+} brg_state_t;
 
 //(x, y) coordinates for each led, roughly from (0,0) to (128, 256)
 //middle point being the 23rd led (76, 129)
@@ -69,7 +90,7 @@ uint8_t coords[45][2] = {
 uint8_t radii[NUM_LEDS] = {18,34,49,64,78,94,111,126,111,99,86,77,67,62,59,58,63,71,56,40,28,14,0,14,27,43,58,72,63,59,57,60,66,75,85,97,110,124,108,93,78,63,47,31,17};
 
 uint8_t curBrg = 0;
-brg_state brgstate = LOW_BRG;
+brg_state_t brgstate = LOW_BRG;
 
 CRGB leds[NUM_LEDS];
 
@@ -81,24 +102,31 @@ uint16_t led_state[NUM_LEDS];  // used in pendulum wave effect to know which dir
 uint32_t lastAnimationRefresh = 0;
 uint32_t lastButtonPress = 0;
 uint32_t lastMillis = 0;
+
 uint32_t tick = 0;
 uint32_t t = 0;
 uint8_t buttonHeld = 0;
-uint8_t colorMode = 0;
+color_state_t colorMode = FIXED;
 uint8_t brightness = 25;
+
+//trail helpers
+uint32_t lastAnimMillis = 0;
+uint8_t index = 0;
 
 int phpos = 0;
 
 const uint8_t con = 255 / NUM_LEDS;
 const uint16_t speed = 30;
 int phaseMiddle;
-uint8_t animation = 0;
+animation_t animation = WAVES2D;
 
 const uint8_t debounceDelay = 50;
 
 void setup() {
   pinMode(BUTTON1, INPUT);
-  pinMode(BUTTON2, INPUT);
+#ifdef BUTTON_BRG
+    pinMode(BUTTON2, INPUT);
+#endif
   FastLED.addLeds<WS2812B, LED_PIN, GRB>(leds, NUM_LEDS);
   FastLED.setBrightness(brightness);
   FastLED.setDither(1);
@@ -127,12 +155,12 @@ void loop() {
     buttonHeld = 0;
     while(digitalRead(BUTTON1) == LOW){
       FastLED.setBrightness(brightness);
-      leds[t] = CRGB(0, 0, 100);
+      leds[t] = CRGB(0, 0, 100); //in the future change color to represent next mode?
       FastLED.delay(25);
       t++;
       buttonHeld++;
       if(buttonHeld == 45){
-        colorMode = (colorMode >= 2) ? 0 : colorMode + 1; //maybe use state machine in the future?
+        advanceColorMode();
         break;
       }
     }
@@ -142,10 +170,11 @@ void loop() {
     }
     //if button not long pressed, advance animation by one
     else{
-      animation = (animation >= 2) ? 0 : animation + 1;
+      advanceAnimationMode();
     }
   }
 
+#ifdef BUTTON_BRG
   if(digitalRead(BUTTON2) == LOW && millis() - lastButtonPress >= debounceDelay * 10){
     lastButtonPress = millis();
     switch(brgstate){
@@ -167,16 +196,22 @@ void loop() {
       case(ULTRA_BRG):
         brightness = 120;
         FastLED.setBrightness(brightness);
+        brgstate = ZANI_BRG;
+        break;
+      case(ZANI_BRG):
+        brightness = 200;
+        FastLED.setBrightness(brightness);
         brgstate = LOW_BRG;
         break;
     }
   }
+#endif
 
   //every n seconds switch animation
   //n for 1 cycle of pendulumWave animation (79500 ms with delay(5) !!HALFWAY,, 102000ms with 2ms delay, full cycle)
   if(millis() - lastMillis >= 102000){
     lastMillis = millis();
-    animation = (animation >= 2) ? 0 : animation + 1;
+    advanceAnimationMode();
     clearVars();
     fadeBrightnessDown(4);
     FastLED.delay(500);
@@ -193,8 +228,44 @@ void loop() {
     case(2):
       pendulumWave(colorMode);
       break;
+    case(3):
+      trail(colorMode, 30, 6);
+      break;
   }
   
+}
+
+//helper to advance color mode
+void advanceAnimationMode(){
+  switch(animation){
+    case(WAVES2D):
+      animation = RIPPLE;
+      break;
+    case(RIPPLE):
+      animation = PENDULUMWAVE;
+      break;
+    case(PENDULUMWAVE):
+      animation = TRAIL;
+      break;
+    case(TRAIL):
+      animation = WAVES2D;
+      break;
+  }
+}
+
+//helper to advance color mode
+void advanceColorMode(){
+  switch(colorMode){
+    case(FIXED):
+      colorMode = SLOW_CHANGE;
+      break;
+    case(SLOW_CHANGE):
+      colorMode = FAST_CHANGE;
+      break;
+    case(FAST_CHANGE):
+      colorMode = FIXED;
+      break;
+  }
 }
 
 //helper function to clear vars in between animastions
@@ -226,26 +297,71 @@ inline void fadeBrightnessUp(){
   }
 }
 
+void trail(uint8_t color, uint16_t advancems, uint8_t width){
+  tick = (millis() & (65535)) / 8;
+  t = millis();
+  CHSV c;
+  fadeBrightnessUp();
+
+  //every advancems ms increment counter and light up a led
+  if(t - lastAnimMillis >= advancems){
+    //if 1 less than last index, increment
+    index = (index >= NUM_LEDS - 1) ? 0 : index + 1;
+    switch(color){
+      
+      case 0:
+        c = CHSV(160, 255, 255);
+        break;
+      case 1:
+        c = CHSV(120 + (tick / 16), 255, 255);
+        break;
+      case 2:
+        c = CHSV(tick, 255, 255);
+        break;
+    }
+    //draw the leds
+    if(index + width > NUM_LEDS){//wrap if needed, split into 2 calls
+      fill_solid(&leds[index], (NUM_LEDS - index), c); //fill whats left on the upper end of array
+      fill_solid(&leds[0], width - (NUM_LEDS - index), c); // fill the rest of width
+    }
+    else{
+      fill_solid(&leds[index], width, c);
+    }
+    fadeToBlackBy(leds, NUM_LEDS, 20);
+    FastLED.show();
+    lastAnimMillis = t;
+  }
+
+}
+
 //non blocking and timing is millis() bound, so does time between function calls will not affect speed
 void diagonalwaves(uint8_t color){
   tick = (millis() & (65535)) / 32;
   t = millis();
-
+  uint8_t phase;
   fadeBrightnessUp();
 
   for (int i = 0; i < NUM_LEDS; i++) {
-    //magic values, speed=40
-    uint8_t phase = (sin16(- t * speed + ((coords[i][0] - 3 *coords[i][1]) * (110))) + 32768) >> 8;
-    phase = (phase < 5) ? 5 : phase;
-
-    if(color == 0){
-      leds[i] = CHSV(160, 255, phase);
-    }
-    else if(color == 1){
-      leds[i] = CHSV(120 + (tick / 8), 255, phase);
+    //magic values
+    if(color == 2){
+      phase = (sin16(- t * 20U + ((coords[i][0] - 3 *coords[i][1]) * (30))) + 32768) >> 8;
+      phase = (phase < 5) ? 5 : phase;
     }
     else{
-      leds[i] = CHSV(120 + (tick / 8), 255, phase);
+      phase = (sin16(- t * speed + ((coords[i][0] - 3 *coords[i][1]) * (110))) + 32768) >> 8;
+      phase = (phase < 5) ? 5 : phase;
+    }
+
+    switch(color){
+      case 0:
+        leds[i] = CHSV(160, 255, phase);
+        break;
+      case 1:
+        leds[i] = CHSV(120 + (tick / 8), 255, phase);
+        break;
+      case 2:
+        leds[i] = CHSV(phase, 255, 255);
+        break;
     }
   }
   FastLED.show();
@@ -255,26 +371,32 @@ void diagonalwaves(uint8_t color){
 void ripple(uint8_t color){
   tick = (millis() & (65535)) / 32;
   t = millis();
-
+  uint8_t phase;
   fadeBrightnessUp();
 
 
   for (int i = 0; i < NUM_LEDS; i++) {
-
-    uint8_t phase = (sin16(-t * speed + (radii[i] * (500))) + 32768) >> 8;
-    phase = (phase < 5) ? 5 : phase;
-
-
-    if(color == 0){
-      leds[i] = CHSV(160, 255, phase);
-    }
-    else if(color == 1){
-      leds[i] = CHSV(120 + (tick / 8), 255, phase);
+    if(color == 2){
+      phase = (sin16(-t * (speed / 2) + (radii[i] * (100))) + 32768) >> 8;
+      phase = (phase < 5) ? 5 : phase;
     }
     else{
-      leds[i] = CHSV(120 + (tick / 8), 255, phase);
+      phase = (sin16(-t * speed + (radii[i] * (500))) + 32768) >> 8;
+      phase = (phase < 5) ? 5 : phase;
     }
+
+    switch(color){
+      case 0:
+        leds[i] = CHSV(160, 255, phase);
+        break;
+      case 1:
+        leds[i] = CHSV(120 + (tick / 8), 255, phase);
+        break;
+      case 2:
+        leds[i] = CHSV(phase, 255, 255);
+        break;
     //sin8(con*(i+tick))
+    }
   }
 
   FastLED.show();
@@ -333,7 +455,7 @@ void pendulumWave(uint8_t color) {
 
 
 /*
-A 1 dimensional sinewave that slowly shifts in color
+A 1 dimensional sinewave
 non blocking and timing is millis() bound, so does time between function calls will not affect speed
 */
 void rgbSinewave() {
@@ -355,7 +477,7 @@ void rgbSinewave() {
         continue;
       }
     } else {
-      //130 magic value to get blue color at startup, add tick/ 8 to slowly increment hue
+      //120 magic value to get blue color at startup, add tick/ 8 to slowly increment hue
       leds[i] = CHSV(120 + (tick / 8), 255, phase);
       //sin8(con*(i+tick))
     }

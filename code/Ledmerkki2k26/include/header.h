@@ -6,4 +6,6 @@ void ripple(uint8_t color);
 void pendulumWave(uint8_t color);
 void rgbSinewave();
 void fluorescentStartup();
-void decay(byte red, byte green, byte blue, byte meteorSize, byte decaySpeed, int SpeedDelay);
+void trail(uint8_t color, uint16_t advancems, uint8_t width);
+void advanceAnimationMode();
+void advanceColorMode();
