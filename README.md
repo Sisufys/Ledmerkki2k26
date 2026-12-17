@@ -7,7 +7,7 @@ Ever since seeing it for the Sähköinsinöörikilta's [Led-merkki](https://gith
 ## Software
 As I was already familiar with the arduino framework, i decided to just use it inside PlatformIO. I used the fastLED library to drive the led strip. The effects were mostly copied from my Ledmerkkiplus software. All animations except pendulumwave animation programmed without AI assistance. The 2d animations were implemented by importing the KiCad PCB as a canvas into geogebra, scaling it for uint8 x and y (max 255) and manually mapping every led position by placing points on top of LEDs. I probably could have gotten the coordinates from KiCad PCB somehow, but thought that this would be quicker. After placing all points, I copied the point data from GeoGebra, and made a quick python script that would parse the points into a C array. After I had the array, I could make any f(x, y) = z function in GeoGebra using the z value to represent for example brightness or color or both. Getting the scaling right took some time, though. As the LEDs blend together well, these sine wave animations look really good. For animations that have sudden color changes, the colors blend together, and the animation does not look the way you would except it to.
 
-Left: Led-merkki with [ledmerkki+](https://github.com/Sisufys/ledmerkkiplus) firmware, right: Ledmerkki2k26
+Left: [Led-merkki](https://github.com/Elektroniikkakerho/Led-merkki) with [ledmerkki+](https://github.com/Sisufys/ledmerkkiplus) firmware, right: Ledmerkki2k26
 
 https://github.com/user-attachments/assets/a9e018e6-cdde-4d37-a423-fb7de3224c91
 
